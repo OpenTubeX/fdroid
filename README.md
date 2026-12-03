@@ -1,84 +1,106 @@
 # OpenTubeX F-Droid repository
 
-This repository publishes signed Android packages at
-[fdroid.opentubex.org](https://fdroid.opentubex.org). It contains the stable
-beta package and a separately installable nightly package, plus a Lite package
-for each channel without yt-dlp and FFmpeg.
+The OpenTubeX Android apps in a signed F-Droid repository at
+[fdroid.opentubex.org](https://fdroid.opentubex.org).
 
-## Add the repository
+## Install
 
-Scan the QR code or add the signed URL to F-Droid:
-
-<p align="center">
-  <img src="static/repository-qr.svg" width="320" height="320" alt="QR code for the signed OpenTubeX F-Droid repository">
-</p>
+[fdroid.opentubex.org](https://fdroid.opentubex.org) has a button and a QR code
+that add the repository to F-Droid. To add it by hand, use this address:
 
 ```text
 https://fdroid.opentubex.org/repo?fingerprint=99BCBB15868B41FE7263E409746D4ABCFC4D32262BEF2AB0B494BBA0929347CD
 ```
 
-## How publishing works
+## Channels
 
-Stable and nightly releases in `OpenTubeX/OpenTubeX` dispatch their exact tag
-to this repository. The publish workflow downloads the architecture APKs of the
-latest stable and nightly releases, builds a signed F-Droid index, and deploys
-the index with the landing page to GitHub Pages. F-Droid prefers architecture
-APKs over universal APKs, so the repository leaves the universal APKs out to stay
-below the 1 GB GitHub Pages limit.
+| App                    | Package ID                       | Contents                                                 |
+| ---------------------- | -------------------------------- | -------------------------------------------------------- |
+| OpenTubeX              | `org.opentubex.app`              | The latest release                                       |
+| OpenTubeX Lite         | `org.opentubex.app.lite`         | The same without yt-dlp and FFmpeg                       |
+| OpenTubeX Nightly      | `org.opentubex.app.nightly`      | The latest nightly, or the latest release if it is newer |
+| OpenTubeX Nightly Lite | `org.opentubex.app.nightly.lite` | The same without yt-dlp and FFmpeg                       |
 
-When the stable release has a higher version code than the latest nightly, the
-workflow builds the stable tag with the nightly app IDs. The publish job then
-signs those APKs with the private nightly key, using the application's
-`_scripts/sign-nightly-apks.sh` from `development`, so existing OpenTubeX
-Nightly and Nightly Lite users receive the stable code without switching apps.
-The promoted APKs are published directly in the signed F-Droid repository,
-without creating a GitHub release or adding extra assets to the application's
-stable release. Repository refreshes rebuild them until a
-newer nightly is published. A separate job without repository secrets or Pages
-permissions downloads and builds the APKs.
+Each app installs separately with its own data. The repository only carries the
+per-architecture APKs, which F-Droid prefers, and leaves out the universal APKs
+to stay under the 1 GB GitHub Pages limit.
+
+## Publishing
+
+When a release or nightly in
+[OpenTubeX/OpenTubeX](https://github.com/OpenTubeX/OpenTubeX) is published, it
+sends this repository an `opentubex-release` or `opentubex-nightly` dispatch with
+the tag. Pushes to `main` and manual runs also publish. The **Publish F-Droid
+repository** workflow then:
+
+1. downloads the APKs of the latest release and nightly;
+2. builds the index with fdroidserver and signs it with the repository key;
+3. deploys the repository with the landing page to GitHub Pages.
+
+The APKs keep their OpenTubeX signatures. Only the index is signed here. Each
+run starts from the published `index-v2.json`, so F-Droid keeps the date each APK
+was first added.
+
+### Releases on the nightly channel
+
+When the latest release has a higher version code than the latest nightly, the
+workflow builds the release tag with the nightly package IDs and signs the APKs
+with the nightly key, using `_scripts/sign-nightly-apks.sh` from OpenTubeX's
+`development` branch. Nightly users then get the release without switching apps.
+These APKs only exist in this repository, not on GitHub Releases, and every
+publish rebuilds them until a newer nightly comes out. The build runs in a
+separate job without the repository secrets or Pages permissions.
 
 Nightly APKs carry the public nightly key in their v2 signature and the private
-key, rotated from it, in their v3 signature. fdroidserver skips APKs whose
-signatures have different certificates, so publishing runs it through
-`scripts/fdroid.py`, which lists the public certificate as the signer for exactly
-this pair. That is the certificate F-Droid clients read from rotated
-installations.
+key it was rotated to in their v3 signature. fdroidserver skips APKs whose
+signatures use different certificates, so `scripts/fdroid.py` runs it with the
+public certificate accepted as the signer for this pair. F-Droid clients read
+that certificate from rotated installations.
 
-The other APKs keep their original OpenTubeX signatures. F-Droid signs only the
-repository index, using a dedicated key stored in GitHub Actions secrets. Each
-run seeds the previously published `index-v2.json` so F-Droid keeps the date
-each APK was first published. fdroidserver adds "What's new" to index-v2 only
-for apps built from source, so `scripts/add-whats-new.py` copies it there from
-index-v1 before the index is signed.
+### Metadata
 
-The catalog icons live in `metadata/<package>/en-US/images/icon.png` because
-extracting icons from these APKs produces no usable catalog icon. The Lite
-packages reuse the stable and nightly icons. Keep all four PNGs in sync with the
-app's branding. Render the nightly PNG from the application's
-`_scripts/brand/icon-nightly.svg` at 512 × 512 pixels to preserve its wrench badge.
-Publishing checks that every app has a valid icon and phone screenshots in the
-generated index using `python scripts/check-app-icons.py`.
+fdroidserver only adds "What's new" to `index-v2.json` for apps it builds from
+source, so `scripts/add-whats-new.py` copies it over from `index-v1.json` before
+signing.
 
-All four packages use the same phone screenshots. Publishing downloads them from
-the application's `fastlane/metadata/android/en-US/images/phoneScreenshots/` on
-`development` into each package's `metadata/<package>/en-US/images/phoneScreenshots/`.
-The application's `pnpm run screenshots:android` updates them, and pushing the
-new images publishes a nightly, which refreshes this repository.
+F-Droid cannot extract a usable icon from these APKs, so the icons live in
+`metadata/<package>/en-US/images/icon.png`. The Lite apps use the same icons as
+their channel. Keep the four PNGs in sync with the app's branding, and render
+the nightly icon at 512 × 512 from OpenTubeX's `_scripts/brand/icon-nightly.svg`
+to keep its wrench badge.
+
+All four apps use the phone screenshots from OpenTubeX's
+`fastlane/metadata/android/en-US/images/phoneScreenshots/` on `development`,
+which the workflow downloads on every publish. `pnpm run screenshots:android` in
+OpenTubeX updates them, and the nightly that follows refreshes this repository.
+`scripts/check-app-icons.py` fails the publish when an app in the index lacks an
+icon or screenshots.
+
+## Landing page
+
+The landing page is in `static/`. `style.css`, `site.js`, `mark.svg`, and
+`fonts/` are the same in every OpenTubeX package repository, so copy changes to
+them to the others.
 
 ## Maintainer setup
 
-The repository expects these Actions secrets:
+- The `FDROID_KEYSTORE_BASE64` and `FDROID_KEYSTORE_PASSWORD` secrets hold the
+  PKCS#12 repository key. Its fingerprint is part of the repository address, so
+  a new key makes existing F-Droid clients reject index updates. Keep a backup
+  of the key and its password.
+- The `ANDROID_NIGHTLY_KEYSTORE_BASE64` and `ANDROID_NIGHTLY_KEYSTORE_PASSWORD`
+  secrets hold the private nightly key, as in OpenTubeX/OpenTubeX.
+- GitHub Pages uses GitHub Actions as its source, with `fdroid.opentubex.org` as
+  the custom domain. Its DNS `CNAME` record points to `opentubex.github.io`.
+- The `PUSH_TOKEN` secret in OpenTubeX/OpenTubeX needs write access to this
+  repository to send the dispatches.
 
-- `FDROID_KEYSTORE_BASE64`, containing the base64-encoded PKCS#12 repository key
-- `FDROID_KEYSTORE_PASSWORD`, containing the password for that key
-- `ANDROID_NIGHTLY_KEYSTORE_BASE64` and `ANDROID_NIGHTLY_KEYSTORE_PASSWORD`,
-  containing the private OpenTubeX nightly key, as in the application repository
+## Tests
 
-Configure GitHub Pages to use GitHub Actions, set `fdroid.opentubex.org` as the
-custom domain, and add a DNS `CNAME` from that name to `opentubex.github.io`.
-The `PUSH_TOKEN` used by the OpenTubeX application repository must have write
-access to this repository so it can send release dispatches.
+The publish workflow runs the tests first. They need the fdroidserver version
+from `requirements.txt`:
 
-Back up the repository key and password before the first public deployment.
-Replacing the key changes the fingerprint and makes existing F-Droid clients
-distrust future index updates.
+```sh
+python -m pip install --requirement requirements.txt
+python -m unittest discover -s tests -v
+```
