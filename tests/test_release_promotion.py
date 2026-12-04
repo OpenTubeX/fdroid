@@ -260,7 +260,10 @@ printf 'Highlights\\n• Added groups\\n'
 
 
 class WhatsNewTest(unittest.TestCase):
-    def test_adds_whats_new_to_index_v2_and_updates_its_entry(self):
+    def test_adds_whats_new_to_the_newest_version_and_updates_its_entry(self):
+        def version(name, code):
+            return {"manifest": {"versionName": name, "versionCode": code}, "file": {}}
+
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory, "repo")
             repo.mkdir()
@@ -269,25 +272,76 @@ class WhatsNewTest(unittest.TestCase):
                 {"packageName": "org.opentubex.app.nightly", "localized": {"en-US": {"name": "Nightly"}}},
             ]}))
             (repo / "index-v2.json").write_text(json.dumps({"packages": {
-                "org.opentubex.app": {"versions": {"a": {"file": {}}, "b": {"file": {}}}},
-                "org.opentubex.app.nightly": {"versions": {"c": {"file": {}}}},
+                "org.opentubex.app": {"versions": {
+                    "a": version("0.38.5", 360573), "b": version("0.38.5", 360571), "c": version("0.38.4", 359001),
+                }},
+                "org.opentubex.app.nightly": {"versions": {"d": version("0.38.5", 360573)}},
             }}))
+            previous = Path(directory, "previous-index-v2.json")
+            previous.write_text(json.dumps({"packages": {"org.opentubex.app": {"versions": {
+                "c": version("0.38.4", 359001) | {"whatsNew": {"en-US": "Older highlights"}},
+            }}}}))
             (repo / "entry.json").write_text(json.dumps({"timestamp": 1, "index": {
                 "name": "/index-v2.json", "sha256": "stale", "size": 1, "numPackages": 2}}))
-            result = subprocess.run([sys.executable, ROOT / "scripts/add-whats-new.py", repo],
+            result = subprocess.run([sys.executable, ROOT / "scripts/add-whats-new.py", repo, "--previous", previous],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
             index = json.loads((repo / "index-v2.json").read_text())
             versions = index["packages"]["org.opentubex.app"]["versions"]
-            self.assertEqual([version["whatsNew"] for version in versions.values()],
-                             [{"en-US": "Highlights"}] * 2)
-            self.assertNotIn("whatsNew", index["packages"]["org.opentubex.app.nightly"]["versions"]["c"])
+            self.assertEqual({key: version["whatsNew"] for key, version in versions.items()}, {
+                "a": {"en-US": "Highlights"}, "b": {"en-US": "Highlights"}, "c": {"en-US": "Older highlights"}})
+            self.assertNotIn("whatsNew", index["packages"]["org.opentubex.app.nightly"]["versions"]["d"])
             entry = json.loads((repo / "entry.json").read_text())
             data = (repo / "index-v2.json").read_bytes()
             self.assertEqual(entry["index"], {"name": "/index-v2.json", "numPackages": 2,
                                               "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
 
+
+class KeepPreviousTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.published = Path(directory.name, "published")
+        self.published.mkdir()
+        self.repo = Path(directory.name, "repo")
+        self.repo.mkdir()
+        packages = {}
+        for app_id, prefix in (("org.opentubex.app", "org.opentubex.app-"), ("org.opentubex.app.nightly", "opentubex-")):
+            versions = {}
+            for name, code in (("0.38.3", 358000), ("0.38.4", 359000)):
+                for offset, abi in enumerate(ABIS, 1):
+                    file = f"{prefix}{name}-{abi}.apk"
+                    (self.published / file).write_text(file)
+                    versions[file] = {"manifest": {"versionName": name, "versionCode": code + offset}, "file": {
+                        "name": f"/{file}", "sha256": hashlib.sha256(file.encode()).hexdigest()}}
+            packages[app_id] = {"versions": versions}
+        self.index = Path(directory.name, "index-v2.json")
+        self.index.write_text(json.dumps({"packages": packages}))
+
+    def keep_previous(self):
+        return subprocess.run([sys.executable, ROOT / "scripts/keep-previous.py", self.index,
+                               self.published.as_uri(), self.repo], capture_output=True, text=True)
+
+    def test_keeps_the_published_version_when_a_new_one_arrives(self):
+        (self.repo / "org.opentubex.app-0.38.5-arm64-v8a.apk").write_text("new")
+        # A nightly rebuild of the published release keeps the same file names.
+        for abi in ABIS:
+            (self.repo / f"opentubex-0.38.4-{abi}.apk").write_text("rebuilt")
+        result = self.keep_previous()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({file.name: file.read_text() for file in self.repo.iterdir()}, {
+            "org.opentubex.app-0.38.5-arm64-v8a.apk": "new",
+            **{f"org.opentubex.app-0.38.4-{abi}.apk": f"org.opentubex.app-0.38.4-{abi}.apk" for abi in ABIS},
+            **{f"opentubex-0.38.4-{abi}.apk": "rebuilt" for abi in ABIS},
+            **{f"opentubex-0.38.3-{abi}.apk": f"opentubex-0.38.3-{abi}.apk" for abi in ABIS},
+        })
+
+    def test_rejects_an_apk_that_does_not_match_the_published_index(self):
+        (self.published / "org.opentubex.app-0.38.4-x86.apk").write_text("tampered")
+        result = self.keep_previous()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("org.opentubex.app-0.38.4-x86.apk: expected SHA-256", result.stderr)
 
 if __name__ == "__main__":
     unittest.main()

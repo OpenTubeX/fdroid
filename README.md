@@ -22,8 +22,7 @@ https://fdroid.opentubex.org/repo?fingerprint=99BCBB15868B41FE7263E409746D4ABCFC
 | OpenTubeX Nightly Lite | `org.opentubex.app.nightly.lite` | The same without yt-dlp and FFmpeg                       |
 
 Each app installs separately with its own data. The repository only carries the
-per-architecture APKs, which F-Droid prefers, and leaves out the universal APKs
-to stay under the 1 GB GitHub Pages limit.
+per-architecture APKs, which F-Droid prefers over the universal APKs.
 
 ## Publishing
 
@@ -34,12 +33,24 @@ the tag. Pushes to `main` and manual runs also publish. The **Publish F-Droid
 repository** workflow then:
 
 1. downloads the APKs of the latest release and nightly;
-2. builds the index with fdroidserver and signs it with the repository key;
-3. deploys the repository with the landing page to GitHub Pages.
+2. downloads the previous version of each app from the published repository;
+3. builds the index with fdroidserver and signs it with the repository key;
+4. uploads the repository with the landing page to the `opentubex-fdroid`
+   Cloudflare R2 bucket, which serves `fdroid.opentubex.org`.
 
 The APKs keep their OpenTubeX signatures. Only the index is signed here. Each
 run starts from the published `index-v2.json`, so F-Droid keeps the date each APK
 was first added.
+
+F-Droid clients install from the index they fetched last, so a client that has
+not refreshed since the last publish asks for the previous version.
+`scripts/keep-previous.py` keeps it in the repository and checks its APKs
+against the published index. With two versions of each app, the repository
+takes about 1.4 GB, more than the 1 GB GitHub Pages allows.
+
+The upload sends the APKs before the index that lists them, and deletes the
+APKs that the new index drops last. Index files and HTML are served with
+`Cache-Control: no-cache`, everything else is cached for 10 minutes.
 
 ### Releases on the nightly channel
 
@@ -49,7 +60,7 @@ with the nightly key, using `_scripts/sign-nightly-apks.sh` from OpenTubeX's
 `development` branch. Nightly users then get the release without switching apps.
 These APKs only exist in this repository, not on GitHub Releases, and every
 publish rebuilds them until a newer nightly comes out. The build runs in a
-separate job without the repository secrets or Pages permissions.
+separate job without the repository secrets.
 
 Nightly APKs carry the public nightly key in their v2 signature and the private
 key it was rotated to in their v3 signature. fdroidserver skips APKs whose
@@ -90,8 +101,12 @@ them to the others.
   of the key and its password.
 - The `ANDROID_NIGHTLY_KEYSTORE_BASE64` and `ANDROID_NIGHTLY_KEYSTORE_PASSWORD`
   secrets hold the private nightly key, as in OpenTubeX/OpenTubeX.
-- GitHub Pages uses GitHub Actions as its source, with `fdroid.opentubex.org` as
-  the custom domain. Its DNS `CNAME` record points to `opentubex.github.io`.
+- The `opentubex-fdroid` R2 bucket in the Cloudflare account that hosts the
+  `opentubex.org` zone has `fdroid.opentubex.org` as its custom domain. URL
+  rewrite rules in that zone serve `/` and `/repo/` from their `index.html`, and
+  a redirect rule sends `/repo` to `/repo/`.
+- The `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` secrets hold an R2 API token
+  with object read and write access to that bucket only.
 - The `PUSH_TOKEN` secret in OpenTubeX/OpenTubeX needs write access to this
   repository to send the dispatches.
 
