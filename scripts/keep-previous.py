@@ -35,8 +35,10 @@ for app_id, package in sorted(index["packages"].items()):
     for version in files:
         name = version["file"]["name"].lstrip("/")
         path = args.repo / name
-        with urllib.request.urlopen(f"{args.base_url.rstrip('/')}/{name}", timeout=60) as response, \
-                path.open("wb") as file:
+        # Cloudflare in front of the repository rejects urllib's default User-Agent.
+        request = urllib.request.Request(f"{args.base_url.rstrip('/')}/{name}",
+                                         headers={"User-Agent": "OpenTubeX F-Droid publisher"})
+        with urllib.request.urlopen(request, timeout=60) as response, path.open("wb") as file:
             shutil.copyfileobj(response, file)
         with path.open("rb") as file:
             sha256 = hashlib.file_digest(file, "sha256").hexdigest()
