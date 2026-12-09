@@ -1,1 +1,1 @@
-fdroidserver==2.4.5
+fdroidserver==2.4.6
