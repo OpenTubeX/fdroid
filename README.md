@@ -56,7 +56,7 @@ APKs that the new index drops last. Index files and HTML are served with
 
 When the latest release has a higher version code than the latest nightly, the
 workflow builds the release tag with the nightly package IDs and signs the APKs
-with the nightly key, using `_scripts/sign-nightly-apks.sh` from OpenTubeX's
+with the nightly key, using `_scripts/android/sign-nightly-apks.sh` from OpenTubeX's
 `development` branch. Nightly users then get the release without switching apps.
 These APKs only exist in this repository, not on GitHub Releases, and every
 publish rebuilds them until a newer nightly comes out. The build runs in a
