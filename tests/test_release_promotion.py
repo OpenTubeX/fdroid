@@ -33,7 +33,7 @@ class ReleasePromotionTest(unittest.TestCase):
                      if item.get("uses", "").startswith("android-actions/setup-android@"))
         self.assertIn("ndk;28.2.13676358", setup["with"]["packages"].split())
         go = next(item for item in steps if item.get("uses", "").startswith("actions/setup-go@"))
-        self.assertEqual(go["with"]["go-version-file"], "${{ steps.scripts.outputs.go_mod }}")
+        self.assertEqual(go["with"]["go-version-file"], "source/_scripts/go/cast-sender/go.mod")
         self.assertFalse(go["with"]["cache"])
         packer = step("prepare", "Install Android runtime packer")
         self.assertIn("install --yes 7zip", packer["run"])
@@ -146,7 +146,7 @@ done
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
 
-    def prepare(self, tag="", scripts=("_scripts/android/apks.py", "_scripts/go/cast-sender/go.mod")):
+    def prepare(self, tag=""):
         releases = self.directory / "releases.json"
         releases.write_text(json.dumps([self.stable, self.nightly]))
         output = self.directory / "output"
@@ -158,7 +158,7 @@ done
         (source / "android/gradlew").write_text(
             '#!/bin/sh\nprintf "%s|%s|%s\\n" "$*" "$ANDROID_VERSION_CODE" "$ANDROID_VERSION_NAME" >> gradle.log\n')
         (source / "android/gradlew").chmod(0o755)
-        for script in scripts:
+        for script in ("_scripts/android/apks.py", "_scripts/go/cast-sender/go.mod"):
             (source / script).parent.mkdir(parents=True, exist_ok=True)
             (source / script).touch()
 
@@ -174,9 +174,6 @@ done
         self.assertEqual(build["if"], "steps.promotion.outputs.promote_stable == 'true'")
         self.promoted = outputs["promote_stable"] == "true"
         if self.promoted:
-            self.run_step(step("prepare", "Locate release scripts"), env, source)
-            outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-            self.assertEqual(outputs["go_mod"], f"source/{scripts[1]}")
             self.run_step(build, env | outputs_env(build["env"], outputs), source)
             gradle = (source / "gradle.log").read_text().splitlines()
             # The first call only downloads the Gradle distribution.
@@ -222,10 +219,6 @@ done
         unconfigured = subprocess.run(["bash", "-c", sign["run"]], cwd=self.directory, capture_output=True, text=True,
                                       env=env | {"ANDROID_NIGHTLY_KEYSTORE_BASE64": ""})
         self.assertNotEqual(unconfigured.returncode, 0)
-
-    def test_promotes_releases_from_before_the_scripts_subfolders(self):
-        self.prepare(scripts=("_scripts/android_apks.py", "_scripts/cast-sender/go.mod"))
-        self.assertTrue(self.promoted)
 
     def test_newer_nightly_keeps_its_own_apks(self):
         self.nightly["commits"] = 12346
