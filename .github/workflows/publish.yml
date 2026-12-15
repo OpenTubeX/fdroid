@@ -228,11 +228,16 @@ jobs:
             if (( attempt == 5 )); then exit 1; fi
             sleep 30
           done
+          # Maven Central answers 429 when GitHub runners share a busy address.
+          # Gradle retries that, but by default only twice within 3 seconds
+          # before it disables the repository, so back off for about 2 minutes.
+          repository_retries=(-Dorg.gradle.internal.repository.max.tentatives=7
+            -Dorg.gradle.internal.repository.initial.backoff=2000)
           ./android/gradlew --project-dir android :app:assembleNightly -PsplitApks \
-            -I ../tests/android/build-identity.init.gradle verifyBuildIdentity
+            -I ../tests/android/build-identity.init.gradle verifyBuildIdentity "${repository_retries[@]}"
           python3 "$ANDROID_APKS" android/app/build/outputs/apk/nightly promotion-apks
           ./android/gradlew --project-dir android :app:assembleNightly -PsplitApks -Plite \
-            -I ../tests/android/build-identity.init.gradle verifyBuildIdentity
+            -I ../tests/android/build-identity.init.gradle verifyBuildIdentity "${repository_retries[@]}"
           python3 "$ANDROID_APKS" android/app/build/outputs/apk/nightly promotion-lite-apks --lite
           cp promotion{,-lite}-apks/*-{arm64-v8a,armeabi-v7a,x86,x86_64}.apk "$GITHUB_WORKSPACE/incoming/"
 
